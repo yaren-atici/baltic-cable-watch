@@ -1,5 +1,7 @@
 # Baltic Cable Watch
 
+[![CI](https://github.com/yaren-atici/baltic-cable-watch/actions/workflows/ci.yml/badge.svg)](https://github.com/yaren-atici/baltic-cable-watch/actions/workflows/ci.yml)
+
 Since 2023 several subsea cables and pipelines in the Baltic Sea have been damaged, and in many of these cases a ship
 was seen moving slowly or dragging its anchor right above the cable, often with its AIS transponder switched off.
 I live in Gdynia, so I wanted to find out if public AIS data is enough to notice this kind of behaviour while it is
