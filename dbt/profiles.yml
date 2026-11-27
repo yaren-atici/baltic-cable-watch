@@ -1,0 +1,11 @@
+cablewatch:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('CW_DATA_DIR') }}/warehouse.duckdb"
+      threads: 1  # the delta plugin breaks with more threads
+      settings:
+        TimeZone: UTC
+      plugins:
+        - module: delta

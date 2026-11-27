@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: silver
+    description: Delta tables written by Spark, read with the dbt-duckdb delta plugin.
+    meta:
+      plugin: delta
+    tables:
+      - name: positions
+        meta:
+          delta_table_path: "{{ env_var('CW_DATA_DIR') }}/silver/positions"
+      - name: vessels
+        description: One row per vessel, kept up to date with a Delta MERGE.
+        meta:
+          delta_table_path: "{{ env_var('CW_DATA_DIR') }}/silver/vessels"

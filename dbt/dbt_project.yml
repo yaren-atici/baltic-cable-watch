@@ -1,0 +1,45 @@
+name: cablewatch
+version: "1.0.0"
+profile: cablewatch
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+target-path: "target"
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  lookback_hours: "{{ env_var('CW_LOOKBACK_HOURS', '72') }}"
+  # rule thresholds
+  gap_min_minutes: 60
+  loiter_max_speed_kn: 3
+  loiter_max_dist_m: 1000
+  loiter_min_minutes: 60
+  drag_min_speed_kn: 0.7
+  drag_max_speed_kn: 4
+  drag_max_dist_m: 2000
+  drag_min_minutes: 15
+  port_radius_m: 5000
+  storm_wind_ms: 15  # about 7 Beaufort
+  # a gap only counts if other vessels in the same area kept sending (so it is not missing coverage)
+  coverage_min_vessels: 5
+  coverage_min_ratio: 0.8
+
+models:
+  cablewatch:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: table
+    marts:
+      +schema: marts
+      +materialized: table
+
+seeds:
+  cablewatch:
+    +schema: seeds

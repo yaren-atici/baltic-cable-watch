@@ -1,0 +1,28 @@
+version: 2
+
+models:
+  - name: stg_positions
+    description: Clean AIS positions from the silver layer, last N hours.
+    columns:
+      - name: mmsi
+        data_tests: [not_null]
+      - name: ts
+        data_tests: [not_null]
+  - name: stg_vessels
+    description: Latest static data (name, type, size) per vessel.
+    columns:
+      - name: mmsi
+        data_tests: [unique, not_null]
+  - name: stg_infra_lines
+    columns:
+      - name: infra_id
+        data_tests: [unique, not_null]
+  - name: stg_wind
+    description: Hourly wind from Open-Meteo on a 1 x 2 degree grid.
+    columns:
+      - name: hour
+        data_tests: [not_null]
+  - name: stg_ports
+    columns:
+      - name: port_id
+        data_tests: [unique, not_null]

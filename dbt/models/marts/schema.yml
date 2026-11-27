@@ -1,0 +1,53 @@
+version: 2
+
+models:
+  - name: dim_vessel
+    description: One row per vessel seen in the lookback window.
+    columns:
+      - name: mmsi
+        data_tests: [unique, not_null]
+  - name: dim_infrastructure
+    description: Subsea cables and pipelines with their length.
+    columns:
+      - name: infra_id
+        data_tests: [unique, not_null]
+      - name: kind
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['pipeline', 'power cable', 'telecom cable']
+  - name: fct_events
+    description: Events worth a closer look (AIS gaps, loitering and anchor dragging near infrastructure).
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: mmsi
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_vessel')
+                field: mmsi
+      - name: event_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['ais_gap', 'loitering', 'anchor_drag']
+      - name: severity
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['high', 'medium']
+  - name: mart_vessel_latest
+    description: Latest position of every vessel seen in the last 6 hours.
+    columns:
+      - name: mmsi
+        data_tests: [unique, not_null]
+  - name: mart_infra_exposure
+    columns:
+      - name: infra_id
+        data_tests: [unique, not_null]
+  - name: mart_traffic_hourly
+    columns:
+      - name: hour
+        data_tests: [unique, not_null]

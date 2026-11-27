@@ -1,0 +1,8 @@
+version: 2
+
+seeds:
+  - name: mid_countries
+    description: First three digits of an MMSI (Maritime Identification Digits) and the flag country. Only the codes seen most often in the Baltic.
+    columns:
+      - name: mid
+        data_tests: [unique, not_null]
