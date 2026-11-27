@@ -2,7 +2,7 @@
 
 Since 2023 several subsea cables and pipelines in the Baltic Sea have been damaged, and in many of these cases a ship
 was seen moving slowly or dragging its anchor right above the cable, often with its AIS transponder switched off.
-I live in Gdańsk, so I wanted to find out if public AIS data is enough to notice this kind of behaviour while it is
+I live in Gdynia, so I wanted to find out if public AIS data is enough to notice this kind of behaviour while it is
 happening.
 
 This project streams live ship positions for the whole Baltic (about 500 to 800 messages per minute), stores them in
