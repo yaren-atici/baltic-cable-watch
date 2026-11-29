@@ -51,13 +51,42 @@ services:
       redpanda:
         condition: service_healthy
 
-  pipeline:
-    build: .
-    # download the cables once, then a micro batch every 5 minutes
-    command: sh -c "test -f data/infra/infra_points.parquet || cablewatch infra; cablewatch loop --every 300"
+  # airflow runs the batch steps (silver, checks, weather, dbt, export) every 5 minutes
+  airflow:
+    build:
+      context: .
+      dockerfile: orchestration/Dockerfile
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-db/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      # no login, the ui is only reachable from this computer
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      CW_PUSHGATEWAY: pushgateway:9091
     volumes:
+      - ./orchestration/dags:/opt/airflow/dags
       - ./data:/app/data
-      - ./data_demo:/app/data_demo
+      - airflow-logs:/opt/airflow/logs
+    ports:
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  airflow-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 10
     restart: unless-stopped
 
   dashboard:
@@ -68,6 +97,11 @@ services:
       - ./data_demo:/app/data_demo
     ports:
       - "127.0.0.1:8501:8501"
+    restart: unless-stopped
+
+  # batch steps stop after a few seconds, so they push their metrics here
+  pushgateway:
+    image: prom/pushgateway:v1.9.0
     restart: unless-stopped
 
   prometheus:
@@ -98,3 +132,5 @@ services:
 volumes:
   redpanda:
   prometheus:
+  airflow-db:
+  airflow-logs:

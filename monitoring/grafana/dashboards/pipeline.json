@@ -121,7 +121,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(time() - max(max_over_time(pipeline_last_success_timestamp[1h]))) / 60",
+          "expr": "(time() - max(pipeline_step_last_success_timestamp{step=\"export\"})) / 60",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -259,7 +259,7 @@
     },
     {
       "id": 7,
-      "title": "Pipeline run duration",
+      "title": "Airflow step duration",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -274,11 +274,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(pipeline_run_seconds)",
+          "expr": "max by (step) (pipeline_step_seconds)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
-          }
+          },
+          "legendFormat": "{{step}}"
         }
       ],
       "fieldConfig": {
@@ -366,7 +367,7 @@
     },
     {
       "id": 10,
-      "title": "Pipeline failures, last 24h",
+      "title": "Failed step attempts, last 24h",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -381,7 +382,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(pipeline_failures_total[24h]))",
+          "expr": "count((time() - pipeline_step_last_failure_timestamp) < 86400) or vector(0)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"

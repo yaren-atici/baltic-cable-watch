@@ -28,9 +28,12 @@ flowchart LR
     J[EMODnet<br/>cables, pipelines, ports] --> I
     W[Open-Meteo<br/>wind] --> I
     I --> K[Streamlit dashboard]
+    A2[Airflow<br/>every 5 min] -.runs.-> F
+    A2 -.runs.-> H
+    A2 -.runs.-> I
     B -.-> M[Prometheus + Grafana]
     D -.-> M
-    H -.-> M
+    A2 -.-> M
 ```
 
 ## Screenshots
@@ -65,7 +68,8 @@ stopped. Parsing uses `try_` functions, because with ANSI mode on one bad messag
 
 ### Silver: deduplication and MERGE
 
-A second Spark job runs every 5 minutes with `availableNow`, so it reads only the bronze versions it has not seen yet:
+A second Spark job, started by Airflow every 5 minutes, runs with `availableNow`, so it reads only the bronze versions it
+has not seen yet:
 
 - positions: typed, values that mean "not available" in AIS removed (speed 102.3, heading 511), only positions inside
   the Baltic, deduplicated with `dropDuplicatesWithinWatermark` (2 hour watermark)
@@ -97,13 +101,28 @@ version. The models:
   receiver coverage
 - every event gets the wind at that place and hour
 
+### Orchestration: Airflow
+
+The streaming part (producer and Spark stream) runs all the time. The batch part runs in Airflow 3 as a DAG every
+5 minutes, with one task per step: silver, quality checks, weather, dbt build, export and Delta maintenance. Weather does
+not depend on silver, so it runs in parallel with the first two tasks. Every task has 2 retries, and a failed quality
+check stops the run before dbt. A second DAG downloads the cables and pipelines once a week.
+
+Each task only runs a command like `cablewatch step silver`, so the same steps also work without Airflow. The Airflow
+image starts from the same base as the other services and Airflow gets its own virtualenv, so its packages do not
+clash with Spark and dbt.
+
+![Airflow](docs/images/airflow.jpg)
+
 ### Dashboard and monitoring
 
 Streamlit + pydeck show a live map, the events with their track, vessels that stopped reporting and traffic per cable. Vessel names are
 hidden by default and shown as type, flag and a short hash.
 
-Every service exposes Prometheus metrics: messages per minute, Kafka lag, websocket reconnects, rows written to bronze,
-run duration, failed quality checks and events per severity. Grafana has one dashboard for all of them.
+The producer and the stream expose Prometheus metrics (messages per minute, Kafka lag, websocket reconnects, rows
+written to bronze). The Airflow tasks stop after a few seconds, so they push their metrics to a Pushgateway instead
+(step duration, last success and failure, quality checks, events per severity). Grafana has one dashboard for all of
+them.
 
 Everything runs in Docker Compose. The Docker image downloads the Delta and Kafka jars while building, so containers
 start without internet access to Maven.
@@ -146,7 +165,7 @@ After these changes the same 12 hours give 36 events, 4 of them high severity.
 
 ## Testing
 
-- 32 pytest tests: message parsing (Python and Spark), distances, infrastructure download, weather, quality checks
+- 34 pytest tests: message parsing (Python and Spark), distances, infrastructure download, weather, quality checks
   and a full run on sample data (Spark + Delta + checks + dbt) that has to find exactly the scripted events
 - 33 dbt tests: unique, not null, relationships, accepted values, plus SQL tests (no events inside ports, positive
   durations, positions inside the Baltic)
@@ -164,7 +183,7 @@ After these changes the same 12 hours give 36 events, 4 of them high severity.
 ## Tech stack
 
 Python, WebSockets, Redpanda (Kafka API), PySpark Structured Streaming, Delta Lake, DuckDB, dbt, Streamlit, pydeck,
-Prometheus, Grafana, Docker Compose, pytest, ruff, GitHub Actions
+Apache Airflow, Prometheus, Pushgateway, Grafana, Docker Compose, pytest, ruff, GitHub Actions
 
 ## Project structure
 
@@ -173,14 +192,13 @@ src/cablewatch/     producer, spark stream and silver jobs, quality checks, cabl
 dbt/                staging, intermediate and mart models, SQL tests, MMSI flag seed
 dashboard/          Streamlit app
 monitoring/         Prometheus config and Grafana dashboard
-orchestration/      Airflow DAG (not running yet)
+orchestration/      Airflow image and DAGs
 tests/              pytest suite
 ```
 
 ## Roadmap
 
 - Test the rules on historical AIS data from a past cable incident, to see if they would have created an event
-- Run the batch part in Airflow instead of a simple loop, with retries and run history
 - Use a schema registry with Avro for the Kafka messages, so a change in the message format is caught early
 - Flink job for anchor drag, so the event comes within seconds and not after the next 5 minute run
 - GPS jamming data from aircraft (ADS-B), to see if gaps happen more often in jammed areas

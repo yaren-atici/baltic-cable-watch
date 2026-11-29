@@ -119,7 +119,7 @@ def write_positions(df):
         .trigger(availableNow=True)
         .start(str(config.SILVER_DIR / "positions"))
     )
-    return rows_read(query, "positions")
+    return query
 
 
 def merge_vessels(batch, batch_id):
@@ -150,7 +150,7 @@ def write_vessels(df):
         .trigger(availableNow=True)
         .start()
     )
-    return rows_read(query, "vessels")
+    return query
 
 
 def ensure_vessels_table(spark):
@@ -164,12 +164,17 @@ def build_silver(spark=None):
     from cablewatch.spark import get_spark
 
     spark = spark or get_spark()
+    # delta reads its log with 50 tasks by default, too many for a small local table
+    spark.conf.set("spark.databricks.delta.snapshotPartitions", "4")
     if not DeltaTable.isDeltaTable(spark, str(config.BRONZE_DIR)):
         raise RuntimeError("no bronze table yet, start the stream or run the demo")
 
     bronze = spark.readStream.format("delta").load(str(config.BRONZE_DIR))
-    positions = write_positions(clean_positions(bronze))
-    vessels = write_vessels(clean_vessels(bronze))
+    # start both queries first so they run at the same time, then wait for both
+    positions_query = write_positions(clean_positions(bronze))
+    vessels_query = write_vessels(clean_vessels(bronze))
+    positions = rows_read(positions_query, "positions")
+    vessels = rows_read(vessels_query, "vessels")
     ensure_vessels_table(spark)
     return positions, vessels
 

@@ -3,8 +3,8 @@
     cablewatch produce   aisstream websocket -> kafka
     cablewatch stream    kafka -> bronze delta table (spark structured streaming)
     cablewatch infra     download cables, pipelines and ports
-    cablewatch run       silver -> checks -> dbt -> export (one micro batch)
-    cablewatch loop      run every few minutes
+    cablewatch run       silver -> checks -> weather -> dbt -> export (one micro batch)
+    cablewatch step X    only one step of the batch, Airflow runs them one by one
     cablewatch replay    send sample messages through kafka (test without an API key)
     cablewatch demo      everything with sample data, no kafka needed
     cablewatch rebuild   delete silver and rebuild it from bronze (after a change in the cleaning rules)
@@ -32,37 +32,89 @@ def run_dbt():
         raise RuntimeError("dbt build failed")
 
 
-def run_once():
-    from cablewatch.export import export_gold
-    from cablewatch.quality import failed_errors, run_checks
+def step_silver():
     from cablewatch.silver import build_silver
-    from cablewatch.weather import update_weather
 
     if not (config.INFRA_DIR / "infra_points.parquet").exists():
         raise RuntimeError("no infrastructure data, run `cablewatch infra` first")
-
     build_silver()
+
+
+def step_checks():
+    from cablewatch.quality import failed_errors, run_checks
 
     checks = run_checks()
     for name, passed, level, message in checks:
         log.info("[%s] %s: %s", "ok" if passed else level, name, message)
-        metrics.CHECK_PASSED.labels(check=name).set(int(passed))
     if failed_errors(checks):
         raise RuntimeError("quality checks failed, gold layer not updated")
+    return {"checks": checks}
+
+
+def step_weather():
+    from cablewatch.weather import update_weather
 
     update_weather()
-    run_dbt()
+
+
+def step_export():
+    from cablewatch.export import export_gold
+
     export_gold()
     log.info("gold tables saved to %s", config.GOLD_DIR)
-    count_events()
+    return {"events": count_events()}
+
+
+def step_optimize(min_age_min=60):
+    from cablewatch.silver import optimize_tables
+
+    # the batch runs every 5 minutes, compacting once an hour is enough
+    marker = config.DATA_DIR / ".last_optimize"
+    if marker.exists() and time.time() - marker.stat().st_mtime < min_age_min * 60:
+        log.info("optimized less than %d minutes ago, skipping", min_age_min)
+        return
+    optimize_tables()
+    marker.touch()
+
+
+def step_infra():
+    from cablewatch.infra import load_infra
+
+    lines, ports = load_infra()
+    log.info("saved %d lines and %d ports", lines, ports)
+
+
+STEPS = {
+    "silver": step_silver,
+    "checks": step_checks,
+    "weather": step_weather,
+    "dbt": run_dbt,
+    "export": step_export,
+    "optimize": step_optimize,
+    "infra": step_infra,
+}
+
+
+def run_once():
+    for name in ["silver", "checks", "weather", "dbt", "export"]:
+        STEPS[name]()
+
+
+def run_step(name):
+    started = time.time()
+    try:
+        extra = STEPS[name]() or {}
+    except Exception:
+        metrics.push_step(name, ok=False, seconds=time.time() - started)
+        raise
+    metrics.push_step(name, ok=True, seconds=time.time() - started, **extra)
 
 
 def count_events():
     import duckdb
 
     path = (config.GOLD_DIR / "fct_events.parquet").as_posix()
-    for severity, count in duckdb.sql(f"select severity, count(*) from '{path}' group by 1").fetchall():
-        metrics.EVENTS.labels(severity=severity).set(count)
+    return dict(duckdb.sql(f"select severity, count(*) from '{path}' group by 1").fetchall())
 
 
 def rebuild_silver():
@@ -88,27 +140,6 @@ def migrate_bronze():
         old.rename(old.with_name("ais_parquet_old"))
         log.info("moved %d old bronze rows to %s", rows, config.BRONZE_DIR)
     rebuild_silver()
-
-
-def run_loop(every_s):
-    from cablewatch.silver import optimize_tables
-
-    metrics.serve()
-    last_optimize = time.time()
-    while True:
-        started = time.time()
-        try:
-            run_once()
-            metrics.LAST_SUCCESS.set_to_current_time()
-            if time.time() - last_optimize >= 3600:
-                optimize_tables()
-                last_optimize = time.time()
-        except Exception as e:
-            # keep the loop alive, the next run picks up the same files again
-            log.error("run failed: %s", e)
-            metrics.FAILURES.inc()
-        metrics.RUN_SECONDS.set(time.time() - started)
-        time.sleep(max(10, every_s - (time.time() - started)))
 
 
 def run_replay(speed):
@@ -154,8 +185,8 @@ def main():
     sub.add_parser("stream")
     sub.add_parser("infra")
     sub.add_parser("run")
-    loop = sub.add_parser("loop")
-    loop.add_argument("--every", type=int, default=300, help="seconds between runs")
+    step = sub.add_parser("step")
+    step.add_argument("name", choices=list(STEPS))
     replay = sub.add_parser("replay")
     replay.add_argument("--speed", type=int, default=500, help="messages per second, 0 = as fast as possible")
     sub.add_parser("demo")
@@ -171,13 +202,11 @@ def main():
         from cablewatch.stream import run_stream
         run_stream()
     elif args.command == "infra":
-        from cablewatch.infra import load_infra
-        lines, ports = load_infra()
-        log.info("saved %d lines and %d ports", lines, ports)
+        step_infra()
     elif args.command == "run":
         run_once()
-    elif args.command == "loop":
-        run_loop(args.every)
+    elif args.command == "step":
+        run_step(args.name)
     elif args.command == "replay":
         run_replay(args.speed)
     elif args.command == "demo":
@@ -186,8 +215,7 @@ def main():
         rebuild_silver()
         run_once()
     elif args.command == "optimize":
-        from cablewatch.silver import optimize_tables
-        optimize_tables()
+        step_optimize(min_age_min=0)
     elif args.command == "migrate":
         migrate_bronze()
 

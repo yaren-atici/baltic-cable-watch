@@ -4,4 +4,10 @@ global:
 scrape_configs:
   - job_name: cablewatch
     static_configs:
-      - targets: ["producer:8000", "stream:8000", "pipeline:8000"]
+      - targets: ["producer:8000", "stream:8000"]
+
+  # metrics of the airflow batch steps
+  - job_name: pushgateway
+    honor_labels: true
+    static_configs:
+      - targets: ["pushgateway:9091"]
