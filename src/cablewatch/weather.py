@@ -15,6 +15,7 @@ from cablewatch.geo import inside_baltic
 log = logging.getLogger(__name__)
 
 URL = "https://api.open-meteo.com/v1/forecast"
+ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"  # same answer, for past days
 COLUMNS = ["grid_lat", "grid_lon", "hour", "wind_ms", "gust_ms"]
 
 
@@ -42,7 +43,7 @@ def parse_response(data, points):
     return pd.DataFrame(rows, columns=COLUMNS)
 
 
-def fetch_wind():
+def fetch_wind(url=URL, **extra):
     points = grid_points()
     params = {
         "latitude": ",".join(str(p[0]) for p in points),
@@ -50,12 +51,16 @@ def fetch_wind():
         "hourly": "wind_speed_10m,wind_gusts_10m",
         "wind_speed_unit": "ms",
         "timezone": "GMT",
-        "past_days": 3,
-        "forecast_days": 1,
+        **(extra or {"past_days": 3, "forecast_days": 1}),
     }
-    response = requests.get(URL, params=params, timeout=60)
+    response = requests.get(url, params=params, timeout=60)
     response.raise_for_status()
     return parse_response(response.json(), points)
+
+
+def wind_for_days(start, end):
+    # used by the backfill, dates like "2025-02-12"
+    return fetch_wind(ARCHIVE_URL, start_date=start, end_date=end)
 
 
 def update_weather(max_age_min=60):

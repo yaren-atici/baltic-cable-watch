@@ -10,6 +10,7 @@
     cablewatch rebuild   delete silver and rebuild it from bronze (after a change in the cleaning rules)
     cablewatch optimize  compact the delta tables and remove old files
     cablewatch migrate   move the old bronze parquet files into the delta table (one time)
+    cablewatch backfill D  the same batch steps on one past day of danish AIS data (e.g. 2025-02-12)
 """
 
 import argparse
@@ -193,6 +194,8 @@ def main():
     sub.add_parser("rebuild")
     sub.add_parser("optimize")
     sub.add_parser("migrate")
+    backfill = sub.add_parser("backfill")
+    backfill.add_argument("day", help="e.g. 2025-02-12")
     args = parser.parse_args()
 
     if args.command == "produce":
@@ -218,6 +221,9 @@ def main():
         step_optimize(min_age_min=0)
     elif args.command == "migrate":
         migrate_bronze()
+    elif args.command == "backfill":
+        from cablewatch.backfill import run_backfill
+        run_backfill(args.day)
 
 
 if __name__ == "__main__":

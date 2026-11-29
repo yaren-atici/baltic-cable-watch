@@ -163,6 +163,28 @@ The first version created 801 events in 12 hours, almost all of them false:
 
 After these changes the same 12 hours give 36 events, 4 of them high severity.
 
+## Backfill on a past day
+
+The rules were tuned on aisstream data, so I also ran them on a normal day from another source: the open AIS archive
+of the Danish Maritime Authority, 12 February 2025 (an ordinary day, no known incident). `cablewatch backfill
+2025-02-12` downloads the file, writes it to its own silver tables and runs the same quality checks, dbt models and
+export, with the wind of that day from the Open-Meteo archive.
+
+- the file has 13.9 million rows from ships in the area. After removing duplicates (the same message comes from several
+  receivers) and keeping one position per vessel per 30 seconds, 2.2 million positions from 1,633 vessels are left
+- all quality checks and all 57 dbt models and tests passed. Only the freshness warning failed, which is expected for
+  old data
+- events: 1 loitering, 0 anchor drag and 108 AIS gaps (36 of them high severity)
+- the loitering event was a vessel that stayed still for 100 minutes next to a power cable at an offshore wind farm
+  near Rügen. This is probably construction or service work, the kind of event a person should check and close
+- the AIS gaps show the weak spot of the rule. The Danish receivers only cover Danish waters, so ferries and ships going
+  to Gothenburg or Rostock "disappear" at the edge of the coverage. The area check (other vessels keep sending) does not
+  catch this, because the edge of the coverage can be inside one 55 x 60 km area. I tried checking coverage on a finer
+  grid where the vessel was heading, but it removed real gaps on the live data as well, so I kept the rule as it is
+  and wrote it down here
+
+The lesson: a gap rule needs a coverage map of the receivers it uses, and that map is different for every data source.
+
 ## Data model
 
 | Model | Grain | Contents |
@@ -177,8 +199,9 @@ After these changes the same 12 hours give 36 events, 4 of them high severity.
 
 ## Testing
 
-- 34 pytest tests: message parsing (Python and Spark), distances, infrastructure download, weather, quality checks
-  and a full run on sample data (Spark + Delta + checks + dbt) that has to find exactly the scripted events
+- 35 pytest tests: message parsing (Python and Spark), distances, infrastructure download, weather, quality checks
+  and a full run on sample data (Spark + Delta + checks + dbt) that has to find exactly the scripted events, also
+  through the backfill with the sample data written in the Danish csv format
 - 36 dbt tests: unique, not null, relationships, accepted values, plus SQL tests (no events inside ports, positive
   durations, positions inside the Baltic, no position twice in the incremental model)
 - The sample data is generated in the same format as aisstream, so the whole pipeline also runs without an API key
@@ -200,7 +223,8 @@ Apache Airflow, Prometheus, Pushgateway, Grafana, Docker Compose, pytest, ruff, 
 ## Project structure
 
 ```
-src/cablewatch/     producer, spark stream and silver jobs, quality checks, cables and weather download, metrics
+src/cablewatch/     producer, spark stream and silver jobs, quality checks, cables and weather download, metrics,
+                    backfill of a past day
 dbt/                staging, intermediate and mart models, SQL tests, MMSI flag seed
 dashboard/          Streamlit app
 monitoring/         Prometheus config and Grafana dashboard
@@ -210,7 +234,8 @@ tests/              pytest suite
 
 ## Roadmap
 
-- Test the rules on historical AIS data from a past cable incident, to see if they would have created an event
+- A coverage map per data source (where the receivers really hear ships), so AIS gaps at the edge of the coverage are
+  not counted
 - Use a schema registry with Avro for the Kafka messages, so a change in the message format is caught early
 - Flink job for anchor drag, so the event comes within seconds and not after the next 5 minute run
 - GPS jamming data from aircraft (ADS-B), to see if gaps happen more often in jammed areas
@@ -224,6 +249,7 @@ tests/              pytest suite
 
 ## Data sources
 
-- Vessel positions: [aisstream.io](https://aisstream.io)
+- Vessel positions: [aisstream.io](https://aisstream.io), and for the backfill the historical AIS data of the
+  [Danish Maritime Authority](https://www.dma.dk/safety-at-sea/navigational-information/ais-data)
 - Cables, pipelines and ports: [EMODnet Human Activities](https://emodnet.ec.europa.eu/en/human-activities), CC BY 4.0
 - Wind: [Open-Meteo](https://open-meteo.com), CC BY 4.0
