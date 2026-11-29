@@ -101,6 +101,17 @@ version. The models:
   receiver coverage
 - every event gets the wind at that place and hour
 
+The distance join is the slowest part, so `int_position_distances` is an incremental model. Each run only adds the
+new positions and does the last 2 hours again, because silver still accepts late messages for 2 hours (the
+watermark). It uses `delete+insert` on `(mmsi, ts)`, so a position that comes twice is not stored twice, and a
+post-hook removes rows older than the lookback window. I checked it by building the same data once in two parts
+(incremental) and once in one go: every table came out the same. When the cable data changes, a
+`dbt build --full-refresh` builds it from scratch.
+
+The lineage graph from `dbt docs generate`:
+
+![dbt lineage](docs/images/lineage.jpg)
+
 ### Orchestration: Airflow
 
 The streaming part (producer and Spark stream) runs all the time. The batch part runs in Airflow 3 as a DAG every
@@ -156,7 +167,8 @@ After these changes the same 12 hours give 36 events, 4 of them high severity.
 
 | Model | Grain | Contents |
 |---|---|---|
-| `int_positions_enriched` | position | distance to nearest infrastructure, in port flag, previous message and gap |
+| `int_position_distances` | position | distance to nearest infrastructure and in port flag, incremental |
+| `int_positions_enriched` | position | the same plus previous message and gap |
 | `fct_events` | event | type, severity, start, end, duration, nearest cable or pipeline, distance, wind |
 | `mart_vessel_latest` | vessel | last position, minutes since last message, not reporting flag, event count |
 | `mart_infra_exposure` | cable or pipeline | vessels and slow vessels within 1 km in the last 24h, events |
@@ -167,8 +179,8 @@ After these changes the same 12 hours give 36 events, 4 of them high severity.
 
 - 34 pytest tests: message parsing (Python and Spark), distances, infrastructure download, weather, quality checks
   and a full run on sample data (Spark + Delta + checks + dbt) that has to find exactly the scripted events
-- 33 dbt tests: unique, not null, relationships, accepted values, plus SQL tests (no events inside ports, positive
-  durations, positions inside the Baltic)
+- 36 dbt tests: unique, not null, relationships, accepted values, plus SQL tests (no events inside ports, positive
+  durations, positions inside the Baltic, no position twice in the incremental model)
 - The sample data is generated in the same format as aisstream, so the whole pipeline also runs without an API key
 - CI runs lint, tests, the demo and the Docker build on every push
 

@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: int_position_distances
+    description: >
+      Distance from every position to the nearest cable or pipeline and if it is in a port.
+      Incremental, each run only adds the positions from the last 2 hours (late messages included).
+    columns:
+      - name: mmsi
+        data_tests: [not_null]
+      - name: ts
+        data_tests: [not_null]
+  - name: int_positions_enriched
+    description: Every position with its distance to infrastructure and the previous message of the same vessel.
+  - name: int_ais_gaps
+    description: Vessels that stopped sending near infrastructure while others nearby kept sending.
+  - name: int_loitering_sessions
+    description: Vessels that stayed slow close to a cable or pipeline for a long time.
+  - name: int_anchor_drag_sessions
+    description: Vessels at anchor that kept moving across a cable or pipeline.
